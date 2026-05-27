@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reproductor i Anàlisi d'Àudio v3</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- WaveSurfer.js -->
+    <script src="https://unpkg.com/wavesurfer.js@7/dist/wavesurfer.min.js"></script>
+    <!-- PapaParse -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    
+    <style>
+        input[type="color"] {
+            -webkit-appearance: none;
+            border: none;
+            width: 28px;
+            height: 28px;
+            border-radius: 4px;
+            cursor: pointer;
+            padding: 0;
+            overflow: hidden;
+            box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+        }
+        input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+        input[type="color"]::-webkit-color-swatch { border: 1px solid #cbd5e1; border-radius: 4px; }
+        
+        .tooltip-triangle::after {
+            content: '';
+            position: absolute;
+            top: 100%;
+            left: 50%;
+            margin-left: -5px;
+            border-width: 5px;
+            border-style: solid;
+            border-color: #0f172a transparent transparent transparent;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen text-slate-800 font-sans p-4 md:p-6 pb-24">
+
+    <div class="max-w-7xl mx-auto space-y-6 relative">
+        
+        <!-- Capçalera General -->
+        <header class="bg-white rounded-xl shadow-sm p-6 border border-slate-100">
+            <div class="flex flex-col md:flex-row justify-between md:items-start gap-4 mb-4">
+                <div>
+                    <h1 class="text-2xl font-bold text-slate-700 mb-2">Analitzador Visual d'Àudio</h1>
+                    <p class="text-slate-500">Seleccioneu un o més fitxers d'àudio (MP3). El sistema carregarà automàticament els CSV associats.</p>
+                </div>
+                
+                <div>
+                    <label for="mainMp3Upload" class="cursor-pointer bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2.5 rounded-lg font-medium transition-colors inline-flex items-center gap-2 whitespace-nowrap shadow-sm">
+                        🎵 Carregar àudio (MP3)
+                    </label>
+                    <input type="file" id="mainMp3Upload" accept=".mp3,audio/mpeg" class="hidden">
+                </div>
+            </div>
+            
+            <!-- Llegenda interactiva i Plantilles -->
+            <div class="mt-6 p-4 bg-slate-50 rounded-lg border border-slate-200">
+                <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4 mb-4 border-b border-slate-200 pb-4">
+                    <h3 class="text-sm font-semibold text-slate-700">🎨 Personalització de Colors i Gèneres</h3>
+                    
+                    <!-- Controls de Plantilles amb Import/Export -->
+                    <div class="flex flex-col sm:flex-row gap-2 items-center w-full xl:w-auto">
+                        
+                        <!-- Desar -->
+                        <div class="flex items-center gap-1 bg-white p-1 rounded-md border border-slate-200 shadow-sm">
+                            <input type="text" id="template-name" placeholder="Nom de la plantilla..." class="text-sm px-3 py-1.5 border-none focus:outline-none focus:ring-0 w-36">
+                            <button id="btn-save-template" class="text-sm bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-3 py-1.5 rounded transition-colors font-medium">
+                                💾 Desar
+                            </button>
+                        </div>
+                        
+                        <!-- Carregar / Esborrar -->
+                        <div class="flex items-center gap-1 bg-white p-1 rounded-md border border-slate-200 shadow-sm">
+                            <select id="template-select" class="text-sm px-3 py-1.5 border-none focus:outline-none focus:ring-0 w-40 bg-white">
+                                <option value="">Selecciona plantilla...</option>
+                            </select>
+                            <button id="btn-load-template" class="text-sm bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-3 py-1.5 rounded transition-colors font-medium">
+                                📂
+                            </button>
+                            <button id="btn-delete-template" class="text-sm bg-red-50 hover:bg-red-100 text-red-700 px-3 py-1.5 rounded transition-colors font-medium" title="Esborrar plantilla">
+                                🗑️
+                            </button>
+                        </div>
+
+                        <!-- Importar / Exportar JSON Físic -->
+                        <div class="flex items-center gap-1 bg-slate-200 p-1 rounded-md ml-2 shadow-inner">
+                            <button id="btn-export-json" class="text-sm bg-slate-50 hover:bg-white text-slate-700 px-3 py-1.5 rounded transition-colors flex items-center gap-1" title="Descarregar plantilles com a fitxer">
+                                ⬇️ JSON
+                            </button>
+                            <label class="cursor-pointer text-sm bg-slate-50 hover:bg-white text-slate-700 px-3 py-1.5 rounded transition-colors flex items-center gap-1" title="Carregar plantilles des d'un fitxer">
+                                ⬆️ JSON
+                                <input type="file" id="json-import" accept=".json" class="hidden">
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Contenidor dinàmic per a la llegenda -->
+                <div class="flex flex-wrap gap-x-6 gap-y-3 text-sm font-medium" id="color-legend-container">
+                    <!-- Es generarà via JS -->
+                </div>
+            </div>
+        </header>
+
+        <!-- Llista de Reproductors -->
+        <div id="players-list" class="space-y-6">
+            <!-- Estat Buit -->
+            <div id="empty-state" class="text-center py-12 text-slate-400 border-2 border-dashed border-slate-200 rounded-xl bg-white">
+                <div class="text-4xl mb-3">🎧</div>
+                <p>Carregueu un fitxer d'àudio per començar l'anàlisi visual.</p>
+            </div>
+        </div>
+
+        <!-- Botó Afegeix un altre àudio -->
+        <div id="add-more-container" class="text-center mt-8 hidden">
+            <label for="addMoreMp3" class="cursor-pointer bg-white border-2 border-dashed border-slate-300 hover:border-indigo-500 hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 px-8 py-4 rounded-xl font-medium transition-all inline-block shadow-sm">
+                ➕ AFEGIR UN ALTRE ÀUDIO PER COMPARAR
+            </label>
+            <input type="file" id="addMoreMp3" accept=".mp3,audio/mpeg" class="hidden">
+        </div>
+
+    </div>
+
+    <!-- Tooltip Global -->
+    <div id="custom-tooltip" class="fixed hidden z-50 bg-slate-900 text-white text-xs px-4 py-2 rounded-lg shadow-xl pointer-events-none transform -translate-x-1/2 -translate-y-full mt-[-10px] min-w-[200px] tooltip-triangle"></div>
+
+    <!-- PLANTILLA HTML PER A CADA REPRODUCTOR -->
+    <template id="player-template">
+        <div class="player-instance bg-white rounded-xl shadow-sm p-6 border border-slate-100 relative transition-all">
+            
+            <button class="btn-remove absolute top-4 right-4 text-slate-300 hover:text-red-500 transition-colors p-2 rounded-full hover:bg-red-50" title="Tancar aquest reproductor">
+                ❌
+            </button>
+            
+            <h2 class="audio-title text-xl font-bold text-indigo-700 mb-6 border-b border-slate-100 pb-2 pr-8 truncate"></h2>
+
+            <div class="csv-fallback hidden mt-4 p-4 border border-amber-200 bg-amber-50 rounded-lg flex items-center justify-between mb-6">
+                <div>
+                    <p class="text-sm text-amber-800 font-medium mb-1">El navegador no ha trobat el CSV automàticament a la mateixa carpeta.</p>
+                    <p class="text-xs text-amber-700">Seleccioneu-lo manualment (s'espera: <strong class="csv-name-expected"></strong>).</p>
+                </div>
+                <label class="cursor-pointer bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded text-sm font-medium transition-colors whitespace-nowrap">
+                    📂 Carregar CSV
+                    <input type="file" accept=".csv" class="hidden input-manual-csv">
+                </label>
+            </div>
+
+            <div class="flex items-center justify-between mb-4">
+                <div class="flex gap-2">
+                    <button class="btn-play bg-slate-800 hover:bg-slate-700 text-white w-12 h-12 rounded-full flex items-center justify-center transition-colors">▶️</button>
+                    <button class="btn-pause bg-slate-200 hover:bg-slate-300 text-slate-700 w-12 h-12 rounded-full flex items-center justify-center transition-colors hidden">⏸️</button>
+                    <button class="btn-stop bg-slate-200 hover:bg-slate-300 text-slate-700 w-12 h-12 rounded-full flex items-center justify-center transition-colors">⏹️</button>
+                </div>
+                <div class="flex items-center gap-4">
+                    <div class="flex items-center gap-2 text-slate-400 text-sm">
+                        <span>🔈</span>
+                        <input type="range" min="0" max="1" step="0.01" value="1" class="volume-slider w-20 accent-slate-700 cursor-pointer">
+                        <span>🔊</span>
+                    </div>
+                    <div class="time-display text-slate-600 font-mono text-lg font-semibold bg-slate-50 px-3 py-1 rounded border border-slate-200">00:00:00 / 00:00:00</div>
+                </div>
+            </div>
+
+            <div class="relative bg-slate-50 rounded-lg border border-slate-200 p-2 shadow-inner">
+                <div class="waveform w-full"></div>
+                <div class="timeline flex items-end w-full h-24 mt-2"></div>
+            </div>
+            
+            <div class="stats-container mt-6 pt-4 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 hidden">
+                <div class="bg-white p-4 rounded-lg border border-slate-200 shadow-sm">
+                    <h3 class="text-sm font-semibold text-slate-700 mb-3 flex items-center gap-2">📊 Percentatges (Principals)</h3>
+                    <ul class="stats-principal space-y-2 text-sm text-slate-600"></ul>
+                </div>
+                <div class="bg-white p-4 rounded-lg border border-slate-200 shadow-sm">
+                    <h3 class="text-sm font-semibold text-slate-700 mb-3 flex items-center gap-2">📉 Percentatges (Secundaris)</h3>
+                    <ul class="stats-secundari space-y-2 text-sm text-slate-600"></ul>
+                </div>
+                <div class="bg-white p-4 rounded-lg border border-slate-200 shadow-sm">
+                    <h3 class="text-sm font-semibold text-slate-700 mb-3 flex items-center gap-2">👥 Percentatges (Persones)</h3>
+                    <ul class="stats-persones space-y-2 text-sm text-slate-600"></ul>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <script>
+        // NOTIFICACIONS
+        function mostrarNotificacio(missatge, esError = false) {
+            const noti = document.createElement('div');
+            noti.className = `fixed bottom-4 right-4 px-6 py-3 rounded-lg text-white shadow-xl z-50 transition-all duration-300 transform translate-y-0 opacity-100 ${esError ? 'bg-amber-600' : 'bg-emerald-600'} font-medium border ${esError ? 'border-amber-700' : 'border-emerald-700'}`;
+            noti.textContent = missatge;
+            document.body.appendChild(noti);
+            setTimeout(() => {
+                noti.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => noti.remove(), 300);
+            }, 4000);
+        }
+
+        // COLORS I GÈNERES GLOBALS
+        const defaultColors = {
+            'silenci': '#ffffff',
+            'veu femenina': '#f472b6',    // Rosa
+            'veu masculina': '#38bdf8',   // Blau cel
+            'veu sense gènere': '#34d399',// Maragda (Verd)
+            'música': '#fb923c',          // Taronja
+            'múltiples veus': '#475569',  // Gris fosc
+            'default': '#e2e8f0'          // Gris clar per desconeguts
+        };
+
+        const palettePersones = ['#8b5cf6', '#10b981', '#f43f5e', '#eab308', '#0ea5e9', '#d946ef', '#14b8a6', '#f97316'];
+        let peopleColorIndex = 0;
+
+        function getNextPeopleColor() {
+            const color = palettePersones[peopleColorIndex % palettePersones.length];
+            peopleColorIndex++;
+            return color;
+        }
+
+        let currentColors = { ...defaultColors };
+        let personesGenders = {}; // Mapeig: { 'Persona 00': 'veu femenina' }
+        let reproductors = [];
+
+        // PLANTILLES I STORAGE (V4 per evitar conflictes amb versions velles)
+        function getSavedTemplates() {
+            try {
+                const saved = localStorage.getItem('audioColorTemplatesV4');
+                return saved ? JSON.parse(saved) : {};
+            } catch(e) { return {}; }
+        }
+
+        function saveTemplatesData(data) {
+            try {
+                localStorage.setItem('audioColorTemplatesV4', JSON.stringify(data));
+                updateTemplateDropdown();
+                return true;
+            } catch(e) { return false; }
+        }
+
+        function updateTemplateDropdown() {
+            const select = document.getElementById('template-select');
+            const valActual = select.value;
+            select.innerHTML = '<option value="">Selecciona plantilla...</option>';
+            const templates = getSavedTemplates();
+            for (const nom in templates) {
+                const option = document.createElement('option');
+                option.value = nom;
+                option.textContent = nom;
+                select.appendChild(option);
+            }
+            if (templates[valActual]) select.value = valActual;
+        }
+
+        // INIT LEGEND (Controls per modificar Color i Gènere)
+        function initColorPickers() {
+            const container = document.getElementById('color-legend-container');
+            container.innerHTML = '';
+
+            // 1. Categories base (només color)
+            const categoriesBàsiques = ['silenci', 'veu femenina', 'veu masculina', 'veu sense gènere', 'música', 'múltiples veus'];
+            categoriesBàsiques.forEach(id => {
+                const label = id.charAt(0).toUpperCase() + id.slice(1);
+                const div = document.createElement('div');
+                div.className = 'flex items-center gap-2 bg-white px-2 py-1.5 border border-slate-200 rounded shadow-sm hover:shadow transition-shadow';
+                div.innerHTML = `
+                    <input type="color" data-key="${id}" value="${currentColors[id]}" class="color-picker-input"> 
+                    <span class="cursor-default">${label}</span>
+                `;
+                container.appendChild(div);
+            });
+
+            // Separador si hi ha persones
+            const persones = Object.keys(currentColors).filter(k => k.startsWith('Persona '));
+            if (persones.length > 0) {
+                const sep = document.createElement('div');
+                sep.className = 'w-full h-px bg-slate-200 my-1';
+                container.appendChild(sep);
+                
+                persones.forEach(id => {
+                    const div = document.createElement('div');
+                    div.className = 'flex items-center gap-2 bg-indigo-50/50 px-2 py-1 border border-indigo-100 rounded shadow-sm hover:shadow transition-shadow';
+                    
+                    const genAssignat = personesGenders[id] || 'veu sense gènere';
+                    
+                    div.innerHTML = `
+                        <input type="color" data-key="${id}" value="${currentColors[id]}" class="color-picker-input"> 
+                        <span class="cursor-default font-semibold text-indigo-900">${id}</span>
+                        <select class="text-xs border border-slate-300 rounded ml-1 px-1 py-1.5 bg-white gender-select cursor-pointer focus:ring-1 focus:ring-indigo-400 focus:outline-none text-slate-600" data-person="${id}">
+                            <option value="veu femenina" ${genAssignat === 'veu femenina' ? 'selected' : ''}>Femenina</option>
+                            <option value="veu masculina" ${genAssignat === 'veu masculina' ? 'selected' : ''}>Masculina</option>
+                            <option value="veu sense gènere" ${genAssignat === 'veu sense gènere' ? 'selected' : ''}>S. Gènere</option>
+                        </select>
+                    `;
+                    container.appendChild(div);
+                });
+            }
+
+            // Events per Colors
+            document.querySelectorAll('.color-picker-input').forEach(input => {
+                input.addEventListener('change', (e) => {
+                    const key = e.target.getAttribute('data-key');
+                    currentColors[key] = e.target.value;
+                    actualitzarTotesLesGrafiques();
+                });
+            });
+
+            // Events per Gèneres de Persones
+            document.querySelectorAll('.gender-select').forEach(select => {
+                select.addEventListener('change', (e) => {
+                    const personId = e.target.getAttribute('data-person');
+                    personesGenders[personId] = e.target.value;
+                    actualitzarTotesLesGrafiques();
+                });
+            });
+        }
+
+        // BOTONS DE PLANTILLES
+        document.getElementById('btn-save-template').addEventListener('click', () => {
+            const nom = document.getElementById('template-name').value.trim();
+            if (!nom) return mostrarNotificacio('⚠️ Introdueix un nom per desar la plantilla', true);
+            
+            const templates = getSavedTemplates();
+            // Desem colors i les assignacions de gèneres
+            templates[nom] = { colors: { ...currentColors }, genders: { ...personesGenders } };
+            
+            if (saveTemplatesData(templates)) {
+                document.getElementById('template-select').value = nom;
+                mostrarNotificacio(`💾 Plantilla "${nom}" desada.`);
+            } else {
+                mostrarNotificacio('⚠️ Error al desar (localStorage ple o bloquejat)', true);
+            }
+        });
+
+        document.getElementById('btn-load-template').addEventListener('click', () => {
+            const nom = document.getElementById('template-select').value;
+            if (!nom) return mostrarNotificacio('⚠️ Selecciona una plantilla primer', true);
+            
+            const templates = getSavedTemplates();
+            if (templates[nom]) {
+                currentColors = { ...defaultColors, ...templates[nom].colors };
+                personesGenders = { ...(templates[nom].genders || {}) };
+                initColorPickers();
+                actualitzarTotesLesGrafiques();
+                mostrarNotificacio(`📂 Plantilla "${nom}" carregada.`);
+            }
+        });
+
+        document.getElementById('btn-delete-template').addEventListener('click', () => {
+            const nom = document.getElementById('template-select').value;
+            if (!nom) return mostrarNotificacio('⚠️ Selecciona què vols esborrar', true);
+            
+            const templates = getSavedTemplates();
+            delete templates[nom];
+            saveTemplatesData(templates);
+            mostrarNotificacio(`🗑️ Plantilla "${nom}" eliminada.`);
+        });
+
+        // JSON EXPORT/IMPORT
+        document.getElementById('btn-export-json').addEventListener('click', () => {
+            const templates = getSavedTemplates();
+            if (Object.keys(templates).length === 0) return mostrarNotificacio('No hi ha cap plantilla per exportar.', true);
+            
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(templates, null, 2));
+            const dlAnchorElem = document.createElement('a');
+            dlAnchorElem.setAttribute("href", dataStr);
+            dlAnchorElem.setAttribute("download", "plantilles_analitzador.json");
+            dlAnchorElem.click();
+            mostrarNotificacio('⬇️ Fitxer JSON descarregat.');
+        });
+
+        document.getElementById('json-import').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                try {
+                    const parsed = JSON.parse(event.target.result);
+                    const existents = getSavedTemplates();
+                    const combinat = { ...existents, ...parsed }; // Fusionem
+                    saveTemplatesData(combinat);
+                    mostrarNotificacio('⬆️ Plantilles importades correctament.');
+                } catch (err) {
+                    mostrarNotificacio('⚠️ Error: el fitxer JSON no és vàlid.', true);
+                }
+            };
+            reader.readAsText(file);
+            e.target.value = ''; // Reset
+        });
+
+        // CATEGORITZACIÓ BÀSICA
+        function categoritzarSo(text) {
+            if (!text || text.trim() === '') return null;
+            const t = text.toLowerCase();
+            if (t.includes('silence') || t.includes('silenci')) return 'Silenci';
+            if (t.includes('múltiple') || t.includes('multiple')) return 'Múltiples veus';
+            if (t.includes('femenin') || t.includes('agut') || t.includes('aguda')) return 'Veu femenina';
+            if (t.includes('masculin') || t.includes('greu')) return 'Veu masculina';
+            if (t.includes('sense gènere')) return 'Veu sense gènere';
+            if (t.includes('music') || t.includes('músic')) return 'Música';
+            return 'Altres / Desconegut';
+        }
+
+        function obtenirColorHex(text) {
+            const cat = categoritzarSo(text);
+            if (cat === 'Silenci') return currentColors['silenci'];
+            if (cat === 'Múltiples veus') return currentColors['múltiples veus'];
+            if (cat === 'Veu femenina') return currentColors['veu femenina'];
+            if (cat === 'Veu masculina') return currentColors['veu masculina'];
+            if (cat === 'Veu sense gènere') return currentColors['veu sense gènere'];
+            if (cat === 'Música') return currentColors['música'];
+            return currentColors['default'];
+        }
+
+        function formatTemps(segons) {
+            const h = Math.floor(segons / 3600);
+            const min = Math.floor((segons % 3600) / 60);
+            const seg = Math.floor(segons % 60);
+            return `${h.toString().padStart(2, '0')}:${min.toString().padStart(2, '0')}:${seg.toString().padStart(2, '0')}`;
+        }
+
+        // TOOLTIP (Rataolí)
+        const tooltip = document.getElementById('custom-tooltip');
+        function moureTooltip(e) {
+            tooltip.style.left = e.clientX + 'px';
+            tooltip.style.top = (e.clientY - 10) + 'px';
+        }
+
+        // CLASSE PRINCIPAL DEL REPRODUCTOR
+        class AudioAnalyzer {
+            constructor(file) {
+                this.file = file;
+                this.id = 'player-' + Date.now();
+                this.wavesurfer = null;
+                this.duradaAudio = 0;
+                this.dadesCSV = [];
+                this.timelineElements = [];
+                this.darrerSegonActiu = -1;
+                
+                this.crearDOM();
+                this.inicialitzarEvents();
+                this.carregarAudio();
+                this.intentarCarregarCSV();
+            }
+
+            crearDOM() {
+                const template = document.getElementById('player-template');
+                const clone = template.content.cloneNode(true);
+                
+                this.container = clone.querySelector('.player-instance');
+                this.container.id = this.id;
+                
+                this.elTitle = this.container.querySelector('.audio-title');
+                this.elWaveform = this.container.querySelector('.waveform');
+                this.elTimeline = this.container.querySelector('.timeline');
+                this.elBtnPlay = this.container.querySelector('.btn-play');
+                this.elBtnPause = this.container.querySelector('.btn-pause');
+                this.elBtnStop = this.container.querySelector('.btn-stop');
+                this.elBtnRemove = this.container.querySelector('.btn-remove');
+                this.elVolume = this.container.querySelector('.volume-slider');
+                this.elTimeDisplay = this.container.querySelector('.time-display');
+                
+                this.elCsvFallback = this.container.querySelector('.csv-fallback');
+                this.elCsvExpected = this.container.querySelector('.csv-name-expected');
+                this.elInputManualCsv = this.container.querySelector('.input-manual-csv');
+                
+                this.elStatsContainer = this.container.querySelector('.stats-container');
+                this.elStatsPrincipal = this.container.querySelector('.stats-principal');
+                this.elStatsSecundari = this.container.querySelector('.stats-secundari');
+                this.elStatsPersones = this.container.querySelector('.stats-persones');
+
+                this.elTitle.textContent = this.file.name;
+
+                document.getElementById('empty-state')?.remove();
+                document.getElementById('players-list').appendChild(this.container);
+                document.getElementById('add-more-container').classList.remove('hidden');
+            }
+
+            inicialitzarEvents() {
+                this.elBtnPlay.addEventListener('click', () => this.wavesurfer?.play());
+                this.elBtnPause.addEventListener('click', () => this.wavesurfer?.pause());
+                this.elBtnStop.addEventListener('click', () => {
+                    if (this.wavesurfer) { this.wavesurfer.stop(); this.wavesurfer.seekTo(0); }
+                });
+                this.elVolume.addEventListener('input', (e) => {
+                    if (this.wavesurfer) this.wavesurfer.setVolume(Number(e.target.value));
+                });
+                this.elInputManualCsv.addEventListener('change', (e) => {
+                    if (e.target.files[0]) {
+                        const reader = new FileReader();
+                        reader.onload = (event) => this.processarCSV(event.target.result);
+                        reader.readAsText(e.target.files[0]);
+                    }
+                });
+                this.elBtnRemove.addEventListener('click', () => this.destruir());
+            }
+
+            carregarAudio() {
+                this.wavesurfer = WaveSurfer.create({
+                    container: this.elWaveform,
+                    waveColor: '#cbd5e1',
+                    progressColor: '#6366f1',
+                    cursorColor: '#1e1b4b',
+                    barWidth: 2,
+                    barGap: 1,
+                    barRadius: 2,
+                    height: 90,
+                    normalize: true,
+                });
+
+                this.wavesurfer.load(URL.createObjectURL(this.file));
+
+                this.wavesurfer.on('ready', () => {
+                    this.duradaAudio = this.wavesurfer.getDuration();
+                    this.elTimeDisplay.textContent = `00:00:00 / ${formatTemps(this.duradaAudio)}`;
+                    if (this.dadesCSV.length > 0) this.dibuixarGrafica();
+                });
+                this.wavesurfer.on('audioprocess', () => { this.actualitzarTemps(); this.ressaltarSegonActual(); });
+                this.wavesurfer.on('seek', () => { this.actualitzarTemps(); this.ressaltarSegonActual(); });
+                this.wavesurfer.on('play', () => { this.elBtnPlay.classList.add('hidden'); this.elBtnPause.classList.remove('hidden'); });
+                this.wavesurfer.on('pause', () => { this.elBtnPause.classList.add('hidden'); this.elBtnPlay.classList.remove('hidden'); });
+                this.wavesurfer.on('finish', () => this.wavesurfer.seekTo(0));
+            }
+
+            actualitzarTemps() {
+                if (this.wavesurfer) this.elTimeDisplay.textContent = `${formatTemps(this.wavesurfer.getCurrentTime())} / ${formatTemps(this.duradaAudio)}`;
+            }
+
+            async intentarCarregarCSV() {
+                const csvName = this.file.name.replace(/\.[^/.]+$/, "") + ".csv";
+                this.elCsvExpected.textContent = csvName;
+                try {
+                    const response = await fetch(csvName);
+                    if (!response.ok) throw new Error();
+                    this.processarCSV(await response.text());
+                } catch (error) {
+                    this.elCsvFallback.classList.remove('hidden');
+                }
+            }
+
+            processarCSV(csvText) {
+                Papa.parse(csvText, {
+                    header: true, skipEmptyLines: true, transformHeader: h => h.trim(),
+                    complete: (results) => {
+                        this.elCsvFallback.classList.add('hidden');
+                        this.dadesCSV = results.data;
+                        this.prepararPersones();
+                        if (this.duradaAudio > 0) this.dibuixarGrafica();
+                        else this.wavesurfer.once('ready', () => this.dibuixarGrafica());
+                    }
+                });
+            }
+
+            // Primer escanneig per descobrir i registrar noves persones
+            prepararPersones() {
+                let sHanDescobertNoves = false;
+                this.dadesCSV.forEach(d => {
+                    const text = d['Contingut detectat'] || '';
+                    const match = text.match(/(Persona\s\d+)/i);
+                    if (match) {
+                        const personaStr = match[1].charAt(0).toUpperCase() + match[1].slice(1).toLowerCase();
+                        if (!currentColors[personaStr]) {
+                            currentColors[personaStr] = getNextPeopleColor();
+                            sHanDescobertNoves = true;
+                        }
+                        // Assignar gènere base si no en té
+                        if (!personesGenders[personaStr]) {
+                            const tl = text.toLowerCase();
+                            if (tl.includes('femenin') || tl.includes('agut') || tl.includes('aguda')) personesGenders[personaStr] = 'veu femenina';
+                            else if (tl.includes('masculin') || tl.includes('greu')) personesGenders[personaStr] = 'veu masculina';
+                            else personesGenders[personaStr] = 'veu sense gènere';
+                            sHanDescobertNoves = true;
+                        }
+                    }
+                });
+                if (sHanDescobertNoves) initColorPickers();
+            }
+
+            dibuixarGrafica() {
+                this.elTimeline.innerHTML = '';
+                this.timelineElements = [];
+                const maxSegons = Math.max(this.dadesCSV.length, Math.ceil(this.duradaAudio || 0));
+
+                for (let i = 0; i < maxSegons; i++) {
+                    const dadaSegon = this.dadesCSV.find(d => parseInt(d['Inici (s)']) === i) || {};
+                    const contingut = dadaSegon['Contingut detectat'] || '';
+                    const parts = contingut.split('+').map(s => s.trim());
+                    const principal = parts[0] || '';
+                    const secundari = parts[1] || '';
+
+                    const col = document.createElement('div');
+                    col.className = 'flex-1 flex flex-col justify-end h-full opacity-60 hover:opacity-100 transition-opacity cursor-pointer group relative border-r border-white/50';
+                    col.addEventListener('mouseenter', (e) => {
+                        tooltip.classList.remove('hidden');
+                        let html = `<div class="font-mono text-slate-300 font-bold mb-1 border-b border-slate-700 pb-1">Temps ${formatTemps(i)} - ${formatTemps(i+1)}</div>`;
+                        if (principal) html += `<div class="mt-1"><span class="text-slate-400">P:</span> ${principal}</div>`;
+                        if (secundari) html += `<div class="mt-1"><span class="text-slate-400">S:</span> ${secundari}</div>`;
+                        tooltip.innerHTML = html;
+                        moureTooltip(e);
+                    });
+                    col.addEventListener('mousemove', moureTooltip);
+                    col.addEventListener('mouseleave', () => tooltip.classList.add('hidden'));
+                    col.addEventListener('click', () => { if (this.wavesurfer && this.duradaAudio > 0) this.wavesurfer.seekTo(i / this.duradaAudio); });
+
+                    // -- QUADRAT PRINCIPAL --
+                    const quadratPrincipal = document.createElement('div');
+                    quadratPrincipal.className = 'w-full flex-grow rounded-t-sm flex flex-col overflow-hidden';
+
+                    const isVoice = principal.toLowerCase().includes('veu');
+                    const personaMatch = principal.match(/(Persona\s\d+)/i);
+
+                    if (isVoice && personaMatch) {
+                        const personaStr = personaMatch[1].charAt(0).toUpperCase() + personaMatch[1].slice(1).toLowerCase();
+                        
+                        // Part Superior: GÈNERE ASSIGNAT
+                        const topHalf = document.createElement('div');
+                        topHalf.className = 'w-full flex-1 border-b border-white/25';
+                        const gAssignat = personesGenders[personaStr] || 'veu sense gènere';
+                        topHalf.style.backgroundColor = currentColors[gAssignat];
+
+                        // Part Inferior: PERSONA
+                        const bottomHalf = document.createElement('div');
+                        bottomHalf.className = 'w-full flex-1';
+                        bottomHalf.style.backgroundColor = currentColors[personaStr];
+
+                        quadratPrincipal.appendChild(topHalf);
+                        quadratPrincipal.appendChild(bottomHalf);
+                    } else {
+                        // So regular (silenci, música...)
+                        const colorHex = obtenirColorHex(principal);
+                        quadratPrincipal.style.backgroundColor = colorHex;
+                        if(colorHex === '#ffffff') quadratPrincipal.classList.add('border-t', 'border-x', 'border-slate-200');
+                    }
+                    
+                    // -- QUADRAT SECUNDARI --
+                    const quadratSecundari = document.createElement('div');
+                    if (secundari) {
+                        const colSec = obtenirColorHex(secundari);
+                        quadratSecundari.className = 'w-full h-4 mt-[1px] rounded-b-sm';
+                        quadratSecundari.style.backgroundColor = colSec;
+                        if(colSec === '#ffffff') quadratSecundari.classList.add('border', 'border-slate-200');
+                    } else {
+                        quadratSecundari.className = 'w-full h-4 mt-[1px] opacity-0'; 
+                    }
+
+                    const actLine = document.createElement('div');
+                    actLine.className = 'w-full h-1.5 mt-1 bg-transparent indicator transition-colors rounded-full';
+
+                    col.appendChild(quadratPrincipal);
+                    col.appendChild(quadratSecundari);
+                    col.appendChild(actLine);
+
+                    this.elTimeline.appendChild(col);
+                    this.timelineElements.push(col);
+                }
+                
+                this.ressaltarSegonActual();
+                this.calcularEstadistiques(maxSegons);
+            }
+
+            ressaltarSegonActual() {
+                if (!this.wavesurfer || this.timelineElements.length === 0) return;
+                const segon = Math.floor(this.wavesurfer.getCurrentTime());
+                if (segon !== this.darrerSegonActiu) {
+                    if (this.darrerSegonActiu >= 0 && this.timelineElements[this.darrerSegonActiu]) {
+                        const prev = this.timelineElements[this.darrerSegonActiu];
+                        prev.classList.remove('opacity-100'); prev.classList.add('opacity-60');
+                        prev.querySelector('.indicator').classList.replace('bg-slate-700', 'bg-transparent');
+                    }
+                    if (this.timelineElements[segon]) {
+                        const act = this.timelineElements[segon];
+                        act.classList.add('opacity-100'); act.classList.remove('opacity-60');
+                        act.querySelector('.indicator').classList.replace('bg-transparent', 'bg-slate-700');
+                    }
+                    this.darrerSegonActiu = segon;
+                }
+            }
+
+            calcularEstadistiques(totalSegons) {
+                if (totalSegons === 0) return;
+                
+                let countPrin = {}, countSec = {}, countPers = {};
+                let totalSec = 0, tePersones = false;
+
+                for (let i = 0; i < totalSegons; i++) {
+                    const dada = this.dadesCSV.find(d => parseInt(d['Inici (s)']) === i) || {};
+                    const parts = (dada['Contingut detectat'] || '').split('+').map(s => s.trim());
+                    
+                    if (parts[0]) {
+                        // Extracció intel·ligent per l'estadística general evitant duplicitats de línia
+                        const pLower = parts[0].toLowerCase();
+                        let catPrin = categoritzarSo(parts[0]);
+                        
+                        // Si és una veu d'una persona, fer servir el gènere assignat per a l'estadística principal
+                        const match = parts[0].match(/(Persona\s\d+)/i);
+                        if (pLower.includes('veu') && match) {
+                            const pName = match[1].charAt(0).toUpperCase() + match[1].slice(1).toLowerCase();
+                            const assignat = personesGenders[pName];
+                            if (assignat) catPrin = assignat.charAt(0).toUpperCase() + assignat.slice(1);
+                        }
+                        
+                        catPrin = catPrin || 'Desconegut';
+                        countPrin[catPrin] = (countPrin[catPrin] || 0) + 1;
+                    } else {
+                        countPrin['Silenci / Sense dades'] = (countPrin['Silenci / Sense dades'] || 0) + 1;
+                    }
+
+                    if (parts[1]) {
+                        const catSec = categoritzarSo(parts[1]);
+                        if (catSec) { countSec[catSec] = (countSec[catSec] || 0) + 1; totalSec++; }
+                    }
+
+                    // Persones globals del segon (ja sigui a principal o secundari)
+                    const strUnit = (dada['Contingut detectat'] || '');
+                    let matchPers;
+                    let persAquestSegon = new Set();
+                    const rx = /(Persona\s\d+)/gi;
+                    while ((matchPers = rx.exec(strUnit)) !== null) persAquestSegon.add(matchPers[1]);
+                    
+                    persAquestSegon.forEach(p => {
+                        const n = p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
+                        countPers[n] = (countPers[n] || 0) + 1;
+                        tePersones = true;
+                    });
+                }
+
+                const renderLlista = (comptador, dom, isPers) => {
+                    dom.innerHTML = '';
+                    Object.entries(comptador).sort((a, b) => b[1] - a[1]).forEach(([cat, count]) => {
+                        const pct = ((count / totalSegons) * 100).toFixed(1);
+                        let hex = currentColors['default'];
+                        if (isPers) hex = currentColors[cat] || hex;
+                        else if (cat !== 'Desconegut' && cat !== 'Silenci / Sense dades') hex = currentColors[cat.toLowerCase()] || obtenirColorHex(cat);
+                        else if (cat === 'Silenci / Sense dades') hex = currentColors['silenci'];
+                        
+                        const border = hex === '#ffffff' ? 'border border-slate-200' : '';
+                        dom.innerHTML += `
+                            <li class="flex items-center justify-between p-1.5 hover:bg-slate-50 rounded transition-colors">
+                                <div class="flex items-center gap-2">
+                                    <span class="inline-block w-4 h-4 rounded-sm shadow-sm ${border}" style="background-color: ${hex}"></span>
+                                    <span class="font-medium">${cat}</span>
+                                </div>
+                                <div class="font-mono bg-white px-2 py-0.5 rounded border border-slate-200 shadow-sm text-xs text-slate-500">${pct}%</div>
+                            </li>
+                        `;
+                    });
+                };
+
+                renderLlista(countPrin, this.elStatsPrincipal, false);
+                if (totalSec > 0) renderLlista(countSec, this.elStatsSecundari, false);
+                else this.elStatsSecundari.innerHTML = `<li class="text-slate-400 italic p-2 text-sm">Sense sons secundaris.</li>`;
+                
+                if (tePersones) renderLlista(countPers, this.elStatsPersones, true);
+                else this.elStatsPersones.innerHTML = `<li class="text-slate-400 italic p-2 text-sm">Cap intervenció assignada.</li>`;
+
+                this.elStatsContainer.classList.remove('hidden');
+            }
+
+            destruir() {
+                if (this.wavesurfer) this.wavesurfer.destroy();
+                this.container.remove();
+                reproductors = reproductors.filter(p => p.id !== this.id);
+                if (reproductors.length === 0) {
+                    document.getElementById('add-more-container').classList.add('hidden');
+                    document.getElementById('players-list').innerHTML = `
+                        <div id="empty-state" class="text-center py-12 text-slate-400 border-2 border-dashed border-slate-200 rounded-xl bg-white">
+                            <div class="text-4xl mb-3">🎧</div>
+                            <p>Carregueu un fitxer d'àudio per començar l'anàlisi</p>
+                        </div>
+                    `;
+                }
+            }
+        }
+
+        // REDIBUIX GLOBAL (s'executa quan l'usuari canvia colors o gèneres a la llegenda)
+        function actualitzarTotesLesGrafiques() {
+            reproductors.forEach(r => { if (r.dadesCSV.length > 0) r.dibuixarGrafica(); });
+        }
+
+        // CARREGADORS
+        function afegirReproductor(file) {
+            if (file) reproductors.push(new AudioAnalyzer(file));
+        }
+
+        document.getElementById('mainMp3Upload').addEventListener('change', (e) => {
+            afegirReproductor(e.target.files[0]);
+            e.target.value = '';
+        });
+
+        document.getElementById('addMoreMp3').addEventListener('change', (e) => {
+            afegirReproductor(e.target.files[0]);
+            e.target.value = '';
+        });
+
+        // INICI (En carregar la pàgina per primer cop)
+        updateTemplateDropdown();
+        initColorPickers();
+
+    </script>
+</body>
+</html>
